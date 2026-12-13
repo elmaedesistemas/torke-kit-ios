@@ -26,6 +26,36 @@ final class RunSessionTests: XCTestCase {
         XCTAssertEqual(result.quarterMile!, expected.quarterMile!, accuracy: 0.001)
     }
 
+    func testLiveMarksMatchTheResult() async throws {
+        let session = RunSession()
+        var live: [DragMark: TimeInterval] = [:]
+        session.arm()
+        for sample in RecordedRunProvider.merge(RecordedRunProvider.demo(seed: 7).run) {
+            for case let .passed(mark, elapsed) in session.process(sample) { live[mark] = elapsed }
+            if case .finished = session.snapshot.phase { break }
+        }
+        if session.snapshot.phase != .finished { session.finish() }
+        let result = try XCTUnwrap(session.snapshot.result)
+        // What the screen showed while running is what the result says
+        XCTAssertEqual(try XCTUnwrap(live[.sixtyFeet]), result.sixtyFeet!, accuracy: 0.005)
+        XCTAssertEqual(try XCTUnwrap(live[.eighthMile]), result.eighthMile!, accuracy: 0.005)
+        XCTAssertEqual(try XCTUnwrap(live[.quarterMile]), result.quarterMile!, accuracy: 0.005)
+        XCTAssertEqual(session.snapshot.endReason, .distance)
+    }
+
+    func testTimeLimitIsTheEndReason() async throws {
+        var options = RunSessionOptions()
+        options.maxDuration = 5
+        let session = RunSession(options: options)
+        session.arm()
+        for sample in RecordedRunProvider.merge(RecordedRunProvider.demo().run) {
+            session.process(sample)
+            if case .finished = session.snapshot.phase { break }
+        }
+        XCTAssertEqual(session.snapshot.endReason, .timeLimit)
+        XCTAssertNil(session.snapshot.result?.quarterMile)
+    }
+
     func testSessionMatchesTheAnalyzer() async throws {
         let demo = RecordedRunProvider.demo(seed: 9)
         let session = RunSession()

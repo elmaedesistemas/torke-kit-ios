@@ -60,6 +60,16 @@ public enum RunEvent: Sendable, Equatable {
     case failed(RunFailure)
 }
 
+/// Why a standing start ended by itself.
+public enum RunEndReason: String, Sendable, Codable, Equatable {
+    /// It covered ``RunSessionOptions/finishDistance``.
+    case distance
+    /// The driver lifted off.
+    case backedOff
+    /// It hit ``RunSessionOptions/maxDuration`` before the distance.
+    case timeLimit
+}
+
 /// The live state of a ``RunSession``, for the screen.
 public struct RunSnapshot: Sendable, Equatable {
     public var phase: RunPhase = .idle
@@ -67,8 +77,11 @@ public struct RunSnapshot: Sendable, Equatable {
     public var speed: Double = 0
     /// Seconds since the launch.
     public var elapsed: TimeInterval = 0
-    /// Meters since the launch, live estimate from the GPS.
+    /// Meters since the launch. Live, it comes from the same analysis as the official times
+    /// (accelerometer and GPS), or from the GPS alone until the analysis finds the launch.
     public var distance: Double = 0
+    /// Why the run ended by itself. Nil while running, and when the app ended it.
+    public var endReason: RunEndReason?
     /// Horizontal accuracy of the last fix, in meters.
     public var gpsAccuracy: Double?
     /// The last known position.

@@ -26,6 +26,9 @@ public struct RunQuality: Sendable, Equatable, Codable {
         case phoneMoved
         /// The accelerometer and the GPS tell different speeds.
         case sensorsDisagree
+        /// The times are far too slow for a drag launch: creeping in traffic, a car being
+        /// pushed or a phone carried around. Keep it out of best times.
+        case notALaunch
     }
 
     /// Limits for each issue.
@@ -38,6 +41,10 @@ public struct RunQuality: Sendable, Equatable, Codable {
         public var maxBias = 0.5
         public var maxTiltChange = 8.0
         public var maxDisagreement = 1.5
+        /// Slower than any of these is not a launch, seconds.
+        public var maxSixtyFeet = 3.5
+        public var maxEighthMile = 16.0
+        public var maxQuarterMile = 25.0
         public init() {}
     }
 
@@ -106,13 +113,21 @@ public struct RunQuality: Sendable, Equatable, Codable {
         if abs(result.accelBias) > limits.maxBias { issues.append(.looseMount) }
         if let tilt, tilt > limits.maxTiltChange { issues.append(.phoneMoved) }
         if let disagreement, disagreement > limits.maxDisagreement { issues.append(.sensorsDisagree) }
+        if isNotALaunch(result, limits) { issues.append(.notALaunch) }
 
-        let serious: Set<Issue> = [.gpsDropout, .phoneMoved, .sensorsDisagree]
+        let serious: Set<Issue> = [.gpsDropout, .phoneMoved, .sensorsDisagree, .notALaunch]
         let grade: Grade = issues.contains(where: serious.contains) || issues.count >= 3 ? .poor : issues.isEmpty ? .good : .fair
         return RunQuality(
             grade: grade, issues: issues, gpsRate: rate, speedAccuracy: accuracy, longestGpsGap: gap,
             slope: slope, tiltChange: tilt, disagreement: disagreement
         )
+    }
+
+    static func isNotALaunch(_ result: RunResult, _ limits: Limits) -> Bool {
+        if let t = result.sixtyFeet, t > limits.maxSixtyFeet { return true }
+        if let t = result.eighthMile, t > limits.maxEighthMile { return true }
+        if let t = result.quarterMile, t > limits.maxQuarterMile { return true }
+        return false
     }
 
     static func median(_ values: [Double]) -> Double? {

@@ -231,4 +231,14 @@ final class SuspensionTests: XCTestCase {
         XCTAssertTrue(json.contains(#""upperRear":{"#), json)
         XCTAssertEqual(try JSONDecoder().decode(SuspensionSetup.self, from: data), fourLink)
     }
+
+    @MainActor func testTooSlowIsNotALaunch() throws {
+        var result = try XCTUnwrap(RecordedRunProvider.demo().run.analyze())
+        XCTAssertFalse(RunQuality.isNotALaunch(result, .init()))
+        result.sixtyFeet = 4.57
+        XCTAssertTrue(RunQuality.isNotALaunch(result, .init()))
+        result.sixtyFeet = 2.1
+        result.eighthMile = 29.9
+        XCTAssertTrue(RunQuality.isNotALaunch(result, .init()))
+    }
 }

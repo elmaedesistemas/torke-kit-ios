@@ -26,6 +26,13 @@ public final class RunSession {
     @ObservationIgnored private var passed: Set<DragMark> = []
     @ObservationIgnored private var recordedAt: Date?
     @ObservationIgnored private var movementStart: TimeInterval?
+    /// GPS-only distance, until the live analysis finds the launch.
+    @ObservationIgnored private var gpsDistance = 0.0
+    /// When the live analysis last ran, and whether it has found the launch.
+    @ObservationIgnored private var lastLiveAnalysis: TimeInterval?
+    @ObservationIgnored private var liveFound = false
+    /// How often the live analysis runs while the car is running, seconds.
+    static let liveAnalysisInterval = 0.25
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var listeners: [UUID: AsyncStream<RunEvent>.Continuation] = [:]
 
@@ -175,9 +182,16 @@ public final class RunSession {
             }
         case let .running(start):
             snapshot.elapsed = sample.t - start
-            let byDistance = snapshot.distance > o.finishDistance
+            if sample.t - (lastLiveAnalysis ?? -.infinity) >= Self.liveAnalysisInterval {
+                lastLiveAnalysis = sample.t
+                events += analyzeLive()
+            }
+            // The analysis reads up to `analysisDistance`, so that is as far as its distance goes
+            let byDistance = snapshot.distance >= min(o.finishDistance, o.analysisDistance)
             let backedOff = peakSpeed > 11 && snapshot.speed < peakSpeed * o.backOffRatio
-            if byDistance || backedOff || snapshot.elapsed > o.maxDuration {
+            let timeUp = snapshot.elapsed > o.maxDuration
+            if byDistance || backedOff || timeUp {
+                snapshot.endReason = byDistance ? .distance : backedOff ? .backedOff : .timeLimit
                 events.forEach(emit)
                 finish()
                 return events + (snapshot.phase == .finished ? [.finished(snapshot.result!)] : [.failed(.noLaunch)])
@@ -229,22 +243,32 @@ public final class RunSession {
         // Rolling before the launch: wait for a standstill again
         if snapshot.phase == .armed, sample.speed >= options.stillSpeed { disarm(&events) }
         if case let .running(start) = snapshot.phase, let last = gps.last {
-            snapshot.distance += (sample.speed + last.speed) / 2 * (sample.t - max(last.t, start))
+            gpsDistance += (sample.speed + last.speed) / 2 * (sample.t - max(last.t, start))
+            if !liveFound { snapshot.distance = gpsDistance }
             peakSpeed = max(peakSpeed, sample.speed)
-            let elapsed = sample.t - start
-            let marks: [(DragMark, Bool)] = [
-                (.sixtyFeet, snapshot.distance >= DragDistance.sixtyFeet),
-                (.zeroTo100, sample.speed >= DragDistance.speed100),
-                (.eighthMile, snapshot.distance >= DragDistance.eighthMile),
-                (.quarterMile, snapshot.distance >= DragDistance.quarterMile),
-            ]
-            for (mark, reached) in marks where reached && !passed.contains(mark) {
-                passed.insert(mark)
-                events.append(.passed(mark, elapsed: elapsed))
-            }
         }
         gps.append(sample)
         events.forEach(emit)
+        return events
+    }
+
+    /// Runs the official analysis on what has been recorded so far, so the live marks are the
+    /// same the result will have: same launch, same rollout, accelerometer and GPS together.
+    /// The filter only looks back, so a mark it passes does not move later.
+    private func analyzeLive() -> [RunEvent] {
+        guard let result = RunAnalyzer.analyze(motion: AxisCalibration.forwardAccel(motion), gps: gps, stopDistance: options.analysisDistance),
+              let last = result.trace.last else { return [] }
+        liveFound = true
+        snapshot.distance = last.distance
+        let marks: [(DragMark, TimeInterval?)] = [
+            (.sixtyFeet, result.sixtyFeet), (.zeroTo100, result.zeroTo100),
+            (.eighthMile, result.eighthMile), (.quarterMile, result.quarterMile),
+        ]
+        var events: [RunEvent] = []
+        for case let (mark, elapsed?) in marks where !passed.contains(mark) {
+            passed.insert(mark)
+            events.append(.passed(mark, elapsed: elapsed))
+        }
         return events
     }
 
@@ -307,6 +331,9 @@ public final class RunSession {
 
     private func clear() {
         movementStart = nil
+        gpsDistance = 0
+        lastLiveAnalysis = nil
+        liveFound = false
         motion = []
         gps = []
         peakSpeed = 0

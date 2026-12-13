@@ -23,11 +23,11 @@ has the same API, the same results and reads the same files.
 
 ## Install
 
-Swift Package Manager: `https://github.com/elmaedesistemas/torke-kit-ios`, from `0.4.0`.
+Swift Package Manager: `https://github.com/elmaedesistemas/torke-kit-ios`, from `0.5.0`.
 Tags have no `v`.
 
 ```swift
-.package(url: "https://github.com/elmaedesistemas/torke-kit-ios", from: "0.4.0")
+.package(url: "https://github.com/elmaedesistemas/torke-kit-ios", from: "0.5.0")
 ```
 
 ## Use
